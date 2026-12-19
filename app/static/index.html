@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG Chatbot</title>
+<style>
+:root{--bg:#0a0e17;--card:#111827;--line:#222e47;--text:#e6ebf5;--muted:#93a0ba;--accent:#5eead4;--ink:#04201c}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.6 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+main{max-width:760px;margin:0 auto;padding:32px 20px 80px}
+h1{margin:0 0 4px;font-size:1.8rem}
+.sub{color:var(--muted);margin:0 0 24px}
+form{display:flex;gap:8px}
+input{flex:1;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit}
+button{padding:12px 20px;border:0;border-radius:10px;background:var(--accent);color:var(--ink);font-weight:700;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:3px solid #a78bfa;outline-offset:2px}
+.msg{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--card);white-space:pre-wrap}
+.msg.q{background:transparent;color:var(--muted)}
+.mode{font:12px ui-monospace,Consolas,monospace;color:var(--accent);margin-bottom:6px}
+details{margin-top:10px;color:var(--muted);font-size:.9rem}
+summary{cursor:pointer}
+.src{margin-top:8px;padding:10px;border-left:3px solid var(--accent);background:#0d1424}
+.src b{color:var(--text)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chips button{background:var(--card);color:var(--muted);border:1px solid var(--line);font-weight:500;padding:6px 12px;font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>Ask the docs</h1>
+  <p class="sub">Retrieval-augmented answers with cited sources. <span id="status"></span></p>
+  <form id="f">
+    <input id="q" type="text" placeholder="e.g. What does the Liskov Substitution Principle say?" aria-label="Your question" autocomplete="off" required minlength="2">
+    <button id="go" type="submit">Ask</button>
+  </form>
+  <div class="chips" id="chips"></div>
+  <div id="out" aria-live="polite"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const out = $('#out'), q = $('#q'), go = $('#go');
+const examples = ['What does the Liskov Substitution Principle say?','When should I use the Strategy pattern?','What is the difference between PUT and PATCH?','How do I undo a pushed commit safely?'];
+examples.forEach(t => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = () => { q.value = t; $('#f').requestSubmit(); }; $('#chips').appendChild(b); });
+fetch('/api/health').then(r => r.json()).then(h => { $('#status').textContent = `(${h.chunks} passages indexed, ${h.llm} mode)`; });
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+$('#f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const question = q.value.trim(); if (!question) return;
+  go.disabled = true; out.prepend(el('div', 'msg q', 'You: ' + question));
+  try {
+    const r = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }) });
+    if (!r.ok) throw new Error('Request failed (' + r.status + ')');
+    const d = await r.json();
+    const box = el('div', 'msg'); box.append(el('div', 'mode', 'mode: ' + d.mode), el('div', '', d.answer));
+    if (d.sources.length) {
+      const det = el('details'); det.append(el('summary', '', d.sources.length + ' sources'));
+      d.sources.forEach(s => { const x = el('div', 'src'); const b = el('b', '', `[${s.n}] ${s.source} › ${s.heading}  (score ${s.score})`); x.append(b, el('div', '', s.text)); det.append(x); });
+      box.append(det);
+    }
+    out.firstChild.after(box);
+  } catch (err) { out.firstChild.after(el('div', 'msg', 'Error: ' + err.message)); }
+  go.disabled = false; q.value = ''; q.focus();
+});
+</script>
+</body>
+</html>
